@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Songsterr Float
 // @namespace    https://github.com/BigBlackBug/songsterr-float
-// @version      1.5.2
+// @version      1.5.3
 // @description  Desktop layout for Songsterr: top pill navigation, floating dock, centered panels, favorites in search
 // @match        https://www.songsterr.com/*
 // @match        https://songsterr.com/*
@@ -186,6 +186,8 @@
     popup: '[data-tab-control="pitch"]',
     templates: ["c-tuner", "c-metronome", "c-countin", "c-loop"], // с кого копировать вид
     badge: "fx-pitch-badge",
+    notes: '[aria-label="Open string note"]', // буквы строя в начале трека (уже со сдвигом)
+    reset: "data-fx-reset", // подпись кнопки сброса: «Reset to D#A#F#C#G#C#»
   };
 
   /* ==========================================================
@@ -574,6 +576,12 @@
       width: "100%", height: "32px", minHeight: 0, margin: "10px 0 0", padding: "0 12px",
       fontSize: "13px", lineHeight: "32px",
     }),
+    // «Shift to original pitch» → «Reset to <настоящий строй>»: свой текст поверх родного,
+    // сам текст кнопки не трогаем — им владеет React
+    rule(`${PITCH_POP} > button[${PITCH.reset}]`, { fontSize: 0 }),
+    rule(`${PITCH_POP} > button[${PITCH.reset}]::after`, {
+      content: `attr(${PITCH.reset})`, fontSize: "13px", whiteSpace: "nowrap",
+    }),
   ].join("\n");
 
   // Мелкие правки: логотип, баннер ревизий, декоративная линия, страница diff
@@ -761,11 +769,33 @@
   // Сдвиг → подпись бейджа: «+1», «−2» (типографский минус)
   const formatShift = (n) => (n > 0 ? `+${n}` : `\u2212${-n}`);
 
+  /* Нота открытой струны («E», «C#», «Bb») + полутона → имя ноты. Диезы, если flats
+     не задан; null, если это не нота. */
+  const SHARPS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+  const FLATS = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+  const NATURAL = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  function transposeNote(name, by, flats = false) {
+    const m = /^([A-G])([#\u266fb\u266d]?)$/.exec(String(name ?? "").trim());
+    if (!m) return null;
+    const acc = m[2] === "#" || m[2] === "\u266f" ? 1 : m[2] ? -1 : 0;
+    return (flats ? FLATS : SHARPS)[(((NATURAL[m[1]] + acc + by) % 12) + 12) % 12];
+  }
+
+  /* Настоящий строй трека: буквы в начале трека сайт рисует уже со сдвигом,
+     поэтому сдвигаем их обратно. Порядок — как на табе, сверху вниз («EBGDAD»). */
+  function originalTuning(notes, shift) {
+    const list = [...notes].map((n) => String(n ?? "").trim());
+    if (!list.length) return null;
+    const flats = list.some((n) => /^[A-G][b\u266d]$/.test(n));
+    const out = list.map((n) => transposeNote(n, -(shift || 0), flats));
+    return out.every(Boolean) ? out.join("") : null;
+  }
+
   const API = {
     G, MODULES, CLASSES, C, D, S, MAIN_GROUPS, HIDDEN_IDS, HIDDEN_NAV, PINNED_POPUPS, PIN_ATTR, PIN_VALUE,
     rule, escapeClass, refreshNames, buildCss, findModuleHash, planEditLayout,
     isPopupTitle, parseSongId, parseFavoriteIds, parsePartUrl, parseBaseBpm, parseSpeed, bpmAtSpeed,
-    SPEED, speedToSlider, PITCH, parseShift, formatShift,
+    SPEED, speedToSlider, PITCH, parseShift, formatShift, transposeNote, originalTuning,
   };
 
   // Без DOM (node, тесты) — только отдаём чистые функции
@@ -1603,16 +1633,34 @@
     const FALLBACK_ICON = "M5 0h2v9a1 1 0 0 0 2 0V0h2v9a3 3 0 0 1-2 2.83V16H7v-4.17A3 3 0 0 1 5 9z M0 17h16v2H0z";
 
     let press = null; // { open } — было ли окно открыто на pointerdown по нашей кнопке
-    let watched = null;
-    const nativeObs = new MutationObserver(() => paintBadge());
+    let watched = [];
+    const nativeObs = new MutationObserver(() => paint());
 
     const findTrigger = () => PITCH.triggers.map((sel) => document.querySelector(sel)).find(Boolean) || null;
     const isOpen = () => !!document.querySelector(PITCH.popup);
     const ourButton = (e) => (e.target instanceof Element ? e.target.closest(`#${PITCH.id}`) : null);
 
     // у <g> в SVG нет .click() — шлём событие, React его ловит так же
-    const pressTrigger = (el) =>
-      el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
+    const mouse = (el, type) =>
+      el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+    const pressTrigger = (el) => mouse(el, "click");
+
+    /* Закрыть окно. Клик в доке сайт «кликом снаружи» не считает, а родной значок окно
+       только открывает — поэтому по очереди: Esc, клик по пустому месту, значок. */
+    function close(trigger) {
+      const steps = [
+        // Esc — с самого окна: всплывает и через React, и до document
+        () => (document.querySelector(PITCH.popup) || document).dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true })
+        ),
+        () => ["pointerdown", "mousedown", "pointerup", "mouseup", "click"].forEach((t) => mouse(document.body, t)),
+        () => pressTrigger(trigger),
+      ];
+      for (const step of steps) {
+        if (!isOpen()) return;
+        step();
+      }
+    }
 
     function icon(svg) {
       const native = [...document.querySelectorAll(`${PITCH.native} > path`)].map((p) => {
@@ -1669,12 +1717,32 @@
       return item;
     }
 
-    function paintBadge() {
+    // текущий сдвиг: из значка родной кнопки, иначе из открытого окна
+    function currentShift() {
+      const badge = document.querySelector(`${PITCH.native} text`);
+      const value = document.querySelector(`${PITCH.popup} [aria-label="Current key"] > :first-child`);
+      return parseShift(badge && badge.textContent) ?? parseShift(value && value.textContent);
+    }
+
+    // кнопка сброса («Shift to original pitch», не «Convert to standard») → «Reset to EBGDAD»
+    function paintReset(shift) {
+      const reset = document.querySelector(`${PITCH.popup} > button[aria-label*="original" i]`);
+      if (!reset) return;
+      // одна строка букв — первые в документе с общим родителем
+      const first = document.querySelector(PITCH.notes);
+      const notes = first ? [...first.parentNode.children].filter((el) => el.matches(PITCH.notes)) : [];
+      const tuning = shift ? originalTuning(notes.map((el) => el.textContent), shift) : null;
+      const label = tuning ? `Reset to ${tuning}` : null;
+      if (label === null) reset.removeAttribute(PITCH.reset);
+      else if (reset.getAttribute(PITCH.reset) !== label) reset.setAttribute(PITCH.reset, label);
+    }
+
+    function paint() {
+      const shift = currentShift();
+      paintReset(shift);
       const item = document.getElementById(PITCH.id);
       const badge = item && item.querySelector(`.${PITCH.badge}`);
       if (!badge) return;
-      const text = document.querySelector(`${PITCH.native} text`);
-      const shift = parseShift(text && text.textContent);
       const label = shift ? formatShift(shift) : "";
       if (badge.textContent !== label) badge.textContent = label;
       if (badge.hidden !== !label) badge.hidden = !label;
@@ -1684,11 +1752,12 @@
     }
 
     // сдвиг меняется текстом внутри значка — его общий наблюдатель не видит
-    function watch(native) {
-      if (native === watched) return;
-      watched = native;
+    // (и число в открытом окне — тоже текстом)
+    function watch(native, pop) {
+      if (native === watched[0] && pop === watched[1]) return;
+      watched = [native, pop];
       nativeObs.disconnect();
-      if (native) nativeObs.observe(native, { subtree: true, childList: true, characterData: true });
+      [native, pop].forEach((el) => el && nativeObs.observe(el, { subtree: true, childList: true, characterData: true }));
     }
 
     function sync() {
@@ -1713,8 +1782,8 @@
       const btn = item.querySelector("button");
       if (btn.getAttribute("aria-expanded") !== String(!!pop)) btn.setAttribute("aria-expanded", String(!!pop));
 
-      watch(document.querySelector(PITCH.native));
-      paintBadge();
+      watch(document.querySelector(PITCH.native), pop);
+      paint();
     }
 
     window.addEventListener("pointerdown", (e) => {
@@ -1727,8 +1796,9 @@
       const wasOpen = press ? press.open : isOpen(); // без pointerdown — Enter/пробел с клавиатуры
       press = null;
       if (!trigger) return;
-      // открыть, если закрыто; закрыть, если было открыто, а сайт само не закрыл
-      if (wasOpen === isOpen()) pressTrigger(trigger);
+      if (!wasOpen && !isOpen()) pressTrigger(trigger);
+      else if (wasOpen && isOpen()) close(trigger); // сайт сам не закрыл
+      // закрыто на pointerdown, а сайт уже успел открыть, или было открыто и сайт закрыл — ничего
     }, true);
 
     return { sync };

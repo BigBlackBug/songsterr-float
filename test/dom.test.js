@@ -423,3 +423,71 @@ test("строй: бейдж следует за сдвигом в родном 
   assert.equal(badge.textContent, "\u22122");
   assert.equal(document.querySelector("#c-fx-pitch button").title, "Shift pitch (\u22122)");
 });
+
+// сайт: значок строя окно только открывает; закрывают Esc или клик снаружи (клики в доке — не «снаружи»)
+function pitchSite(window, document, { esc = false, outside = false } = {}) {
+  const site = { presses: 0 };
+  const popup = () => document.querySelector('[data-tab-control="pitch"]');
+  document.getElementById("tuning-button-layer").addEventListener("click", () => {
+    site.presses++;
+    if (!popup()) document.body.insertAdjacentHTML("beforeend", PITCH_POPUP);
+  });
+  if (esc) document.addEventListener("keydown", (e) => e.key === "Escape" && popup()?.remove());
+  if (outside) {
+    document.addEventListener("mousedown", (e) => {
+      if (!e.target.closest('#controls, [data-tab-control="pitch"]')) popup()?.remove();
+    });
+  }
+  const btn = document.querySelector("#c-fx-pitch button");
+  site.tap = () => {
+    btn.dispatchEvent(new window.MouseEvent("pointerdown", { bubbles: true }));
+    btn.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true }));
+    btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  };
+  site.popup = popup;
+  return site;
+}
+
+for (const [name, opts] of [["Esc", { esc: true }], ["кликом снаружи", { outside: true }]]) {
+  test(`строй: повторный клик закрывает окно, даже если значок его только открывает (${name})`, async () => {
+    const { window, document } = setup(PITCH_DOCK + TUNING(""));
+    await settle(window);
+    const site = pitchSite(window, document, opts);
+
+    site.tap();
+    await settle(window);
+    assert.ok(site.popup(), "открылось");
+
+    site.tap();
+    await settle(window);
+    assert.equal(site.popup(), null, "закрылось");
+    assert.equal(site.presses, 1, "значок второй раз не нажат");
+
+    site.tap();
+    await settle(window);
+    assert.ok(site.popup(), "и снова открывается");
+  });
+}
+
+test("строй: кнопка сброса — «Reset to» и настоящий строй, «Convert to standard» не трогаем", async () => {
+  // на табе уже сдвинутый на +1 строй: Drop D, значит настоящий — Drop C#
+  const notes = ["E", "B", "G", "D", "A", "D"]
+    .map((n, i) => `<text y="${i * 12}" aria-label="Open string note" class="-0AoUa_tuning">${n}</text>`).join("");
+  const popup = (label) => `
+    <div role="dialog" data-tab-control="pitch">
+      <p>Shift pitch</p>
+      <div><button aria-label="Step down">-</button><div aria-label="Current key"><span>+1</span><span>semitone</span></div>
+      <button aria-label="Step up">+</button></div>
+      <button aria-label="${label}">${label}</button>
+    </div>`;
+  const { window, document } = setup(PITCH_DOCK + TUNING("+1") + `<svg><g>${notes}</g></svg>` + popup("Shift to original pitch"));
+  await settle(window);
+
+  const reset = document.querySelector('[data-tab-control="pitch"] > button');
+  assert.equal(reset.getAttribute("data-fx-reset"), "Reset to D#A#F#C#G#C#");
+  assert.equal(reset.textContent, "Shift to original pitch", "текст React не трогаем");
+
+  document.querySelector('[data-tab-control="pitch"]').outerHTML = popup("Convert to standard");
+  await settle(window);
+  assert.equal(document.querySelector('[data-tab-control="pitch"] > button').hasAttribute("data-fx-reset"), false);
+});

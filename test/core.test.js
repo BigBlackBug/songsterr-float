@@ -217,3 +217,23 @@ test("окно строя компактное и с нижним отступо
   assert.match(css, new RegExp(`${pop} \\[aria-label="Current key"\\] > :first-child \\{[^}]*font-size: 28px`));
   assert.match(css, new RegExp(`${pop} \\[aria-label="Current key"\\] > :last-child:not\\(:first-child\\) \\{\\n {2}display: none`));
 });
+
+test("строй: настоящий строй — буквы с таба, сдвинутые обратно", () => {
+  assert.equal(core.transposeNote("E", -1), "D#");
+  assert.equal(core.transposeNote("E", -1, true), "Eb");
+  assert.equal(core.transposeNote("C", -1), "B");
+  assert.equal(core.transposeNote("B", 1), "C");
+  assert.equal(core.transposeNote("Bb", 2), "C");
+  assert.equal(core.transposeNote("x", 1), null);
+  assert.equal(core.originalTuning(["E", "B", "G", "D", "A", "D"], 1), "D#A#F#C#G#C#");
+  assert.equal(core.originalTuning(["E", "B", "G", "D", "A", "E"], -2), "F#C#AEBF#");
+  assert.equal(core.originalTuning(["Eb", "Bb", "Gb", "Db", "Ab", "Eb"], 1), "DAFCGD", "бемоли остаются бемолями");
+  assert.equal(core.originalTuning(["D", "A", "F", "C", "G", "C"], 0), "DAFCGC");
+  assert.equal(core.originalTuning([], 1), null);
+  assert.equal(core.originalTuning(["E", "?"], 1), null);
+});
+
+test("строй: своя подпись кнопки сброса поверх родного текста", () => {
+  const css = core.buildCss();
+  assert.match(css, /\[data-fixpopup\]\[data-tab-control="pitch"\] > button\[data-fx-reset\]::after \{\n {2}content: attr\(data-fx-reset\) !important;/);
+});
