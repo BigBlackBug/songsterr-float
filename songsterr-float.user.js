@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Songsterr Float
 // @namespace    https://github.com/BigBlackBug/songsterr-float
-// @version      1.4.0
+// @version      1.5.0
 // @description  Desktop layout for Songsterr: top pill navigation, floating dock, centered panels, favorites in search
 // @match        https://www.songsterr.com/*
 // @match        https://songsterr.com/*
@@ -20,7 +20,7 @@
  *   3. ЧИСТЫЕ ФУНКЦИИ — без DOM; их же проверяют тесты (test/*.test.js)
  *   4. УТИЛИТЫ
  *   5. ФУНКЦИИ       — classNames, dock, topBar, logo, videoStack, popups, pinned,
- *                      scrollGuard, favorites, bpm, speedPresets
+ *                      scrollGuard, favorites, bpm, speedPresets, pitch
  *   6. ЗАПУСК        — один MutationObserver, который вызывает функции по порядку
  *
  * Сайт собран из CSS-модулей: класс = «хэш модуля» + «_» + «имя», например
@@ -43,7 +43,7 @@
     pillOffset: 12,
     navPad: 14,            // отступ пункта верхней плашки с каждой стороны
     panelGap: 12,
-    barWidth: 900,         // полный ряд кнопок дока: play + 11 кнопок + 2 разделителя
+    barWidth: 958,         // полный ряд кнопок дока: play + 12 кнопок + 2 разделителя
     sideWidth: 380,        // ширина правой колонки (микшер, настройки, видео)
     toolsMin: 270,         // самая узкая плашка инструментов: селект «Tab» сжат до упора
     btnSize: 48,
@@ -56,7 +56,7 @@
     editColGap: 8,
     sepSpace: 14,          // воздух вокруг разделителя групп
     sepHeight: 30,
-    wideMin: 1711,         // от этой ширины справа есть место под видео-панель (док + 2 боковые колонки)
+    wideMin: 1769,         // от этой ширины справа есть место под видео-панель (док + 2 боковые колонки)
     logoHeight: 43,
     diffShift: 22,         // сдвиг страницы сравнения ревизий
     helpMenuBottom: -165,
@@ -112,7 +112,7 @@
 
   // Кнопки основного дока: группы слева направо. Между группами — разделитель.
   const MAIN_GROUPS = [
-    ["c-play", "c-loop", "c-speed", "c-countin", "c-metronome", "c-tuner"],
+    ["c-play", "c-loop", "c-speed", "c-countin", "c-metronome", "c-tuner", "c-fx-pitch"],
     ["mixer-button", "c-solo", "c-mute"],
     ["c-export", "c-revision", "c-settings"],
   ];
@@ -172,6 +172,20 @@
     popup: '[data-tab-control="speed"]',
     attr: "data-fx-speed",   // наши кнопки
     hide: "data-fx-native",  // спрятанные родные пресеты
+  };
+
+  /* Строй (pitch shift) в доке. Родная кнопка — камертон в начале трека, и её окно
+     «Shift pitch» стоит там же: посреди песни до него надо скроллить к началу.
+     Наша кнопка в доке (вид — копия кнопки тюнера) нажимает родную, а окно встаёт
+     в правую колонку, как окна дока. Бейдж на кнопке — текущий сдвиг из родного значка. */
+  const PITCH = {
+    id: "c-fx-pitch",
+    // что нажимать: HTML-слой над значком, иначе сам значок в SVG таба
+    triggers: ["#tuning-button-layer", '[data-tab-control="tuning-button"]'],
+    native: '[data-tab-control="tuning-button"]',
+    popup: '[data-tab-control="pitch"]',
+    templates: ["c-tuner", "c-metronome", "c-countin", "c-loop"], // с кого копировать вид
+    badge: "fx-pitch-badge",
   };
 
   /* ==========================================================
@@ -524,6 +538,19 @@
 
   ].join("\n");
 
+  // Кнопка строя в доке (создаёт pitch): без родной кнопки строя её нет, сдвиг — бейджем
+  const pitchCss = () => [
+    rule(`${S.bar} > #${PITCH.id}[hidden]`, { display: "none" }),
+    rule(`#${PITCH.id} .${PITCH.badge}`, {
+      position: "absolute", top: "2px", right: "2px", minWidth: "18px", height: "14px",
+      padding: "0 4px", borderRadius: "7px", boxSizing: "border-box",
+      background: "var(--fx-accent)", color: "#fff", pointerEvents: "none",
+      fontSize: "10px", fontWeight: 600, lineHeight: "14px", textAlign: "center",
+      fontVariantNumeric: "tabular-nums",
+    }),
+    rule(`#${PITCH.id} .${PITCH.badge}[hidden]`, { display: "none" }),
+  ].join("\n");
+
   // Мелкие правки: логотип, баннер ревизий, декоративная линия, страница diff
   const miscCss = () => [
     // вид логотипа родной, меняется только top (центр совпадает с центром плашки);
@@ -606,7 +633,7 @@
 
   const buildCss = () => [
     tokens(), topBarCss(), panelsCss(), dockCss(), toolsCss(),
-    videoCss(), popupsCss(), bpmCss(), speedCss(), miscCss(), favoritesCss(), animationsCss(),
+    videoCss(), popupsCss(), bpmCss(), speedCss(), pitchCss(), miscCss(), favoritesCss(), animationsCss(),
   ].join("\n");
 
   /* Новый хэш модуля по классам, найденным на странице.
@@ -699,11 +726,21 @@
     return 100;
   }
 
+  // Текст значка родной кнопки строя («+1», «-2», «−2») → сдвиг в полутонах; 0 и прочее → null
+  function parseShift(text) {
+    const m = /^([+\-\u2212]?)\s*(\d+)$/.exec(String(text ?? "").trim());
+    const n = m ? Number(m[2]) * (m[1] && m[1] !== "+" ? -1 : 1) : 0;
+    return n || null;
+  }
+
+  // Сдвиг → подпись бейджа: «+1», «−2» (типографский минус)
+  const formatShift = (n) => (n > 0 ? `+${n}` : `\u2212${-n}`);
+
   const API = {
     G, MODULES, CLASSES, C, D, S, MAIN_GROUPS, HIDDEN_IDS, HIDDEN_NAV, PINNED_POPUPS, PIN_ATTR, PIN_VALUE,
     rule, escapeClass, refreshNames, buildCss, findModuleHash, planEditLayout,
     isPopupTitle, parseSongId, parseFavoriteIds, parsePartUrl, parseBaseBpm, parseSpeed, bpmAtSpeed,
-    SPEED, speedToSlider,
+    SPEED, speedToSlider, PITCH, parseShift, formatShift,
   };
 
   // Без DOM (node, тесты) — только отдаём чистые функции
@@ -1527,6 +1564,151 @@
     return { sync };
   })();
 
+  /* ---------- 5.13 Строй (pitch shift) в доке ----------
+     Кнопка в доке — копия кнопки тюнера (тот же вид без её обработчиков) с камертоном
+     родной кнопки строя. Клик нажимает родную кнопку; её окно помечаем как окно дока
+     (data-fixpopup) — CSS ставит его в правую колонку над доком. Повторный клик закрывает:
+     открыто ли окно, смотрим на pointerdown — сайт может закрыть его «кликом снаружи»
+     раньше, чем дойдёт наш click. */
+  const pitch = (() => {
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const STATE_ATTRS = ["aria-pressed", "aria-expanded", "aria-checked", "aria-selected", "data-state", "disabled", "style"];
+    const STATE_CLASS = /active|selected|pressed|open|checked/i;
+    // свой камертон — если родного значка нет на странице
+    const FALLBACK_ICON = "M5 0h2v9a1 1 0 0 0 2 0V0h2v9a3 3 0 0 1-2 2.83V16H7v-4.17A3 3 0 0 1 5 9z M0 17h16v2H0z";
+
+    let press = null; // { open } — было ли окно открыто на pointerdown по нашей кнопке
+    let watched = null;
+    const nativeObs = new MutationObserver(() => paintBadge());
+
+    const findTrigger = () => PITCH.triggers.map((sel) => document.querySelector(sel)).find(Boolean) || null;
+    const isOpen = () => !!document.querySelector(PITCH.popup);
+    const ourButton = (e) => (e.target instanceof Element ? e.target.closest(`#${PITCH.id}`) : null);
+
+    // у <g> в SVG нет .click() — шлём событие, React его ловит так же
+    const pressTrigger = (el) =>
+      el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
+
+    function icon(svg) {
+      const native = [...document.querySelectorAll(`${PITCH.native} > path`)].map((p) => {
+        const c = p.cloneNode(false);
+        c.removeAttribute("id");
+        c.removeAttribute("class");
+        return c;
+      });
+      if (!native.length) {
+        const p = document.createElementNS(SVG_NS, "path");
+        p.setAttribute("d", FALLBACK_ICON);
+        native.push(p);
+      }
+      svg.replaceChildren(...native);
+      svg.setAttribute("viewBox", "-1 -1 18 21");
+      svg.setAttribute("fill", "currentColor");
+      svg.setAttribute("aria-hidden", "true");
+    }
+
+    // копия кнопки-образца без id, состояния «нажата» и всего, кроме значка
+    function build(bar) {
+      const tpl = PITCH.templates.map((id) => bar.querySelector(`:scope > #${id}`)).find(Boolean);
+      const btnTpl = tpl && tpl.querySelector("button");
+      if (!btnTpl) return null;
+
+      const item = tpl.cloneNode(true);
+      [item, ...item.querySelectorAll("*")].forEach((el) => {
+        el.removeAttribute("id");
+        STATE_ATTRS.forEach((a) => el.removeAttribute(a));
+        [...el.classList].filter((c) => STATE_CLASS.test(c)).forEach((c) => el.classList.remove(c));
+      });
+      item.id = PITCH.id;
+
+      const btn = item.querySelector("button");
+      let svg = btn.querySelector("svg");
+      if (svg) {
+        for (let el = svg; el !== btn; el = el.parentNode) {
+          [...el.parentNode.childNodes].forEach((n) => n !== el && n.remove());
+        }
+      } else {
+        svg = document.createElementNS(SVG_NS, "svg");
+        btn.replaceChildren(svg);
+      }
+      icon(svg);
+      btn.type = "button";
+      btn.setAttribute("aria-haspopup", "dialog");
+      btn.setAttribute("aria-label", "Shift pitch");
+      btn.title = "Shift pitch";
+
+      const badge = document.createElement("span");
+      badge.className = PITCH.badge;
+      badge.hidden = true;
+      item.appendChild(badge);
+      return item;
+    }
+
+    function paintBadge() {
+      const item = document.getElementById(PITCH.id);
+      const badge = item && item.querySelector(`.${PITCH.badge}`);
+      if (!badge) return;
+      const text = document.querySelector(`${PITCH.native} text`);
+      const shift = parseShift(text && text.textContent);
+      const label = shift ? formatShift(shift) : "";
+      if (badge.textContent !== label) badge.textContent = label;
+      if (badge.hidden !== !label) badge.hidden = !label;
+      const btn = item.querySelector("button");
+      const title = label ? `Shift pitch (${label})` : "Shift pitch";
+      if (btn && btn.title !== title) btn.title = title;
+    }
+
+    // сдвиг меняется текстом внутри значка — его общий наблюдатель не видит
+    function watch(native) {
+      if (native === watched) return;
+      watched = native;
+      nativeObs.disconnect();
+      if (native) nativeObs.observe(native, { subtree: true, childList: true, characterData: true });
+    }
+
+    function sync() {
+      const bar = document.querySelector(S.bar);
+      let item = document.getElementById(PITCH.id);
+      if (item && item.parentElement !== bar) {
+        item.remove(); // док пересоздан — кнопку тоже
+        item = null;
+      }
+      if (!bar) return;
+      if (!item) {
+        item = build(bar);
+        if (!item) return;
+        bar.appendChild(item);
+      }
+
+      const hidden = !findTrigger();
+      if (item.hidden !== hidden) item.hidden = hidden;
+
+      const pop = document.querySelector(PITCH.popup);
+      if (pop) tagPopup(pop, "1");
+      const btn = item.querySelector("button");
+      if (btn.getAttribute("aria-expanded") !== String(!!pop)) btn.setAttribute("aria-expanded", String(!!pop));
+
+      watch(document.querySelector(PITCH.native));
+      paintBadge();
+    }
+
+    window.addEventListener("pointerdown", (e) => {
+      press = ourButton(e) ? { open: isOpen() } : null;
+    }, true);
+
+    document.addEventListener("click", (e) => {
+      if (!ourButton(e)) return;
+      const trigger = findTrigger();
+      const wasOpen = press ? press.open : isOpen(); // без pointerdown — Enter/пробел с клавиатуры
+      press = null;
+      if (!trigger) return;
+      // открыть, если закрыто; закрыть, если было открыто, а сайт само не закрыл
+      if (wasOpen === isOpen()) pressTrigger(trigger);
+    }, true);
+
+    return { sync };
+  })();
+
   /* ==========================================================
      6. ЗАПУСК
      ========================================================== */
@@ -1578,6 +1760,7 @@
         favorites.sync();
         bpm.sync();
         speedPresets.sync();
+        pitch.sync();
         videoStack.update();
       } finally {
         mo.observe(document.body, opts);
@@ -1596,6 +1779,7 @@
     favorites.sync();
     bpm.sync();
     speedPresets.sync();
+    pitch.sync();
   }
 
   if (document.body) init();
