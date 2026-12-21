@@ -523,6 +523,8 @@
 
   ].join("\n");
 
+  const PITCH_POP = `[data-fixpopup]${PITCH.popup}`; // окно строя, когда оно встало окном дока
+
   // Кнопка строя в доке (создаёт pitch): без родной кнопки строя её нет, сдвиг — бейджем
   const pitchCss = () => [
     rule(`${S.bar} > #${PITCH.id}[hidden]`, { display: "none" }),
@@ -534,6 +536,28 @@
       fontVariantNumeric: "tabular-nums",
     }),
     rule(`#${PITCH.id} .${PITCH.badge}[hidden]`, { display: "none" }),
+
+    /* Окно «Shift pitch» в правой колонке — компактное: по ширине содержимого, «− 0 +»
+       одной строкой, число мельче. Общее правило окон дока снимает нижний отступ
+       (padding-bottom: 0) — здесь он возвращается. Классы сайта не нужны: только структура. */
+    rule(PITCH_POP, { width: "max-content", minWidth: "240px", padding: "12px 14px 14px" }),
+    rule(`${PITCH_POP} > p`, { margin: "0 0 8px", fontSize: "12px", lineHeight: "16px", textAlign: "center" }),
+    rule(`${PITCH_POP} > div`, {
+      display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", margin: 0,
+    }),
+    rule(`${PITCH_POP} > div > button`, { width: "40px", height: "40px", minWidth: 0, minHeight: 0, padding: 0 }),
+    rule(`${PITCH_POP} > div > button svg`, { width: "16px", height: "16px" }),
+    rule(`${PITCH_POP} [aria-label="Current key"]`, {
+      display: "flex", flexDirection: "row", alignItems: "baseline", justifyContent: "center", gap: "6px", margin: 0,
+    }),
+    rule(`${PITCH_POP} [aria-label="Current key"] > :first-child`, {
+      fontSize: "28px", lineHeight: "32px", fontVariantNumeric: "tabular-nums",
+    }),
+    rule(`${PITCH_POP} [aria-label="Current key"] > :last-child`, { fontSize: "11px", lineHeight: "14px" }),
+    rule(`${PITCH_POP} > button`, {
+      width: "100%", height: "32px", minHeight: 0, margin: "10px 0 0", padding: "0 12px",
+      fontSize: "13px", lineHeight: "32px",
+    }),
   ].join("\n");
 
   // Мелкие правки: логотип, баннер ревизий, декоративная линия, страница diff
