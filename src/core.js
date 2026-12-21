@@ -538,7 +538,7 @@
     rule(`#${PITCH.id} .${PITCH.badge}[hidden]`, { display: "none" }),
 
     /* Окно «Shift pitch» в правой колонке — компактное: по ширине содержимого, «− 0 +»
-       одной строкой, число мельче. Общее правило окон дока снимает нижний отступ
+       одной строкой, число мельче, без подписи «semitones». Общее правило окон дока снимает нижний отступ
        (padding-bottom: 0) — здесь он возвращается. Классы сайта не нужны: только структура. */
     rule(PITCH_POP, { width: "max-content", minWidth: "240px", padding: "12px 14px 14px" }),
     rule(`${PITCH_POP} > p`, { margin: "0 0 8px", fontSize: "12px", lineHeight: "16px", textAlign: "center" }),
@@ -553,7 +553,8 @@
     rule(`${PITCH_POP} [aria-label="Current key"] > :first-child`, {
       fontSize: "28px", lineHeight: "32px", fontVariantNumeric: "tabular-nums",
     }),
-    rule(`${PITCH_POP} [aria-label="Current key"] > :last-child`, { fontSize: "11px", lineHeight: "14px" }),
+    // подпись «semitones» лишняя — число и так понятно
+    rule(`${PITCH_POP} [aria-label="Current key"] > :last-child:not(:first-child)`, { display: "none" }),
     rule(`${PITCH_POP} > button`, {
       width: "100%", height: "32px", minHeight: 0, margin: "10px 0 0", padding: "0 12px",
       fontSize: "13px", lineHeight: "32px",

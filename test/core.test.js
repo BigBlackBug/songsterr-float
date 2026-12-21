@@ -215,4 +215,5 @@ test("окно строя компактное и с нижним отступо
   // правило окна строя — позже и специфичнее общего [data-fixpopup] { padding-bottom: 0 }
   assert.ok(css.indexOf('[data-fixpopup][data-tab-control="pitch"] {') > css.indexOf("[data-fixpopup] {"));
   assert.match(css, new RegExp(`${pop} \\[aria-label="Current key"\\] > :first-child \\{[^}]*font-size: 28px`));
+  assert.match(css, new RegExp(`${pop} \\[aria-label="Current key"\\] > :last-child:not\\(:first-child\\) \\{\\n {2}display: none`));
 });
