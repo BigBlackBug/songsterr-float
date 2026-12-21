@@ -5,6 +5,9 @@ Not happy with the new Songsterr desktop layout? This restores a cleaner, more c
 - one compact floating **top pill**: Search · My tabs | profile, evenly spaced (New tab, Inbox and Help are hidden;
   hidden items are in `HIDDEN_NAV`)
 - floating **bottom dock** with player controls, grouped with dividers; Transpose, Detect chords and Print are hidden
+- a **pitch shift button** in the dock next to the tuner: opens Songsterr's *Shift pitch* window (normally only
+  reachable from the tuning-fork icon at the very start of the track) in the right column, from anywhere in the song;
+  a badge shows the current shift (+1, −2…)
 - **tools pill** (favorite, display mode, editor…) left of the dock, shrinking to fit the space up to it; on windows too narrow for that it sits above the dock
 - mixer / tuner / settings / revisions / download windows in a tidy right column — above the dock on narrower windows, never under it
 - the "original audio" video panel stacks above those windows instead of covering them; on narrower windows it sits
@@ -87,7 +90,7 @@ The top pill is arranged by menu item ids (`#menu-search`, `#bottombar-help`), n
   an open tab) shows the old state until it reloads.
 - The extension runs in the page's own world (`"world": "MAIN"`, Chrome 111+ / Firefox 128+), like the userscript:
   the speed presets drive Songsterr's own slider through its React handlers.
-- Desktop only; designed for wide windows (the video panel moves to the right column from 1711px).
+- Desktop only; designed for wide windows (the video panel moves to the right column from 1769px).
 
 ## Development
 

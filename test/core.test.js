@@ -196,3 +196,14 @@ test("верхняя плашка: по ширине содержимого, б�
   assert.match(css, /#tablist :is\(#menu-newtab, #menu-inbox, #bottombar-help\), #tablist \._0meAjW_itemWrapper:has\(> :is\(#menu-newtab, #menu-inbox, #bottombar-help\)\) \{\n {2}display: none/);
   assert.match(css, /#tablist a\._0meAjW_item, #tablist \._0meAjW_profile \{[^}]*margin: 0 !important;[^}]*padding: 0 var\(--nav-pad\)/);
 });
+
+test("строй: сдвиг из значка родной кнопки и подпись бейджа", () => {
+  assert.equal(core.parseShift("+1"), 1);
+  assert.equal(core.parseShift(" -2 "), -2);
+  assert.equal(core.parseShift("\u22123"), -3);
+  assert.equal(core.parseShift("12"), 12);
+  for (const t of ["0", "+0", "", null, undefined, "semitone", "1.5"]) assert.equal(core.parseShift(t), null, String(t));
+  assert.equal(core.formatShift(2), "+2");
+  assert.equal(core.formatShift(-1), "\u22121");
+  assert.equal(core.MAIN_GROUPS[0].at(-1), "c-fx-pitch", "сразу после тюнера");
+});

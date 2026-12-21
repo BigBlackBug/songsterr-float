@@ -305,3 +305,121 @@ test("пресеты скорости: родные спрятаны, свои 5
   await settle(window);
   assert.equal(grid.querySelectorAll("[data-fx-speed]").length, 6, "повторно не добавляются");
 });
+
+// Док с кнопкой тюнера (образец вида) и родная кнопка строя в начале трека, как на сайте
+const PITCH_DOCK = `
+  <aside id="controls"><div class="idrtTa_controls">
+    <div id="c-play" class="idrtTa_item"></div>
+    <div id="c-tuner" class="idrtTa_item"><button id="control-tuner" aria-label="Tuner" aria-pressed="true"
+      class="idrtTa_btn idrtTa_active"><svg class="idrtTa_icon"><use href="/s.svg#tuner"></use></svg><span>Tuner</span></button></div>
+  </div></aside>`;
+const TUNING = (shift) => `
+  <svg><g id="tuning-button-location" data-tab-control="tuning-button" role="button" aria-pressed="${shift ? "true" : "false"}">
+    <rect class="_7S0n8W_tuningWrapper"></rect><path id="tuning-location" d="M 6 0 L 7 9 Z"></path>
+    <path class="_7S0n8W_line" d="M 1 17 L 15 19 Z"></path>${shift ? `<text x="14" y="2">${shift}</text>` : ""}
+  </g></svg>
+  <button id="tuning-button-layer" class="z4h9UW_layerButton"></button>`;
+const PITCH_POPUP = `
+  <div role="dialog" aria-label="Shift Pitch" data-tab-control="pitch" class="wPj0UG_pitchshift" style="top: -16px; left: 36px;">
+    <p class="wPj0UG_title">Shift pitch</p>
+    <button type="button" aria-label="Step down">-</button><button type="button" aria-label="Step up">+</button>
+  </div>`;
+
+test("строй: кнопка в доке после тюнера — копия его вида с камертоном родной кнопки", async () => {
+  const { window, document } = setup(PITCH_DOCK + TUNING("+1"));
+  await settle(window);
+
+  const item = document.getElementById("c-fx-pitch");
+  assert.ok(item, "кнопка есть");
+  assert.equal(item.parentElement.className, "idrtTa_controls");
+  assert.equal(item.className, "idrtTa_item");
+  assert.equal(item.hidden, false);
+  const btn = item.querySelector("button");
+  assert.equal(btn.className, "idrtTa_btn", "класс «нажата» тюнера не копируется");
+  assert.equal(btn.hasAttribute("aria-pressed"), false);
+  assert.equal(btn.getAttribute("aria-label"), "Shift pitch");
+  assert.equal(btn.querySelector("span"), null, "подпись тюнера убрана");
+  assert.equal(item.querySelectorAll("[id]").length, 0, "id тюнера не задваиваются");
+  assert.deepEqual([...btn.querySelectorAll("svg > path")].map((p) => p.getAttribute("d")), ["M 6 0 L 7 9 Z", "M 1 17 L 15 19 Z"]);
+  assert.equal(btn.querySelector("use"), null);
+
+  const badge = item.querySelector(".fx-pitch-badge");
+  assert.equal(badge.textContent, "+1");
+  assert.equal(badge.hidden, false);
+
+  const css = [...document.querySelectorAll("style")].map((s) => s.textContent).join("\n");
+  assert.match(css, /#controls \.idrtTa_controls > #c-tuner \{[^}]*order: 6/);
+  assert.match(css, /#controls \.idrtTa_controls > #c-fx-pitch \{[^}]*order: 7/);
+});
+
+test("строй: без родной кнопки строя кнопки в доке не видно, появилась — видно", async () => {
+  const { window, document } = setup(PITCH_DOCK);
+  await settle(window);
+  assert.equal(document.getElementById("c-fx-pitch").hidden, true);
+
+  document.body.insertAdjacentHTML("beforeend", TUNING(""));
+  await settle(window);
+  const item = document.getElementById("c-fx-pitch");
+  assert.equal(item.hidden, false);
+  assert.equal(item.querySelector(".fx-pitch-badge").hidden, true, "без сдвига бейджа нет");
+});
+
+test("строй: клик открывает родное окно, оно встаёт окном дока; повторный клик закрывает", async () => {
+  const { window, document } = setup(PITCH_DOCK + TUNING(""));
+  await settle(window);
+
+  // сайт: клик по слою над значком переключает окно
+  const layer = document.getElementById("tuning-button-layer");
+  let presses = 0;
+  layer.addEventListener("click", () => {
+    presses++;
+    const pop = document.querySelector('[data-tab-control="pitch"]');
+    if (pop) pop.remove();
+    else document.body.insertAdjacentHTML("beforeend", PITCH_POPUP);
+  });
+
+  const btn = document.querySelector("#c-fx-pitch button");
+  const tap = () => {
+    btn.dispatchEvent(new window.MouseEvent("pointerdown", { bubbles: true }));
+    btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  };
+
+  tap();
+  await settle(window);
+  assert.equal(presses, 1);
+  const pop = document.querySelector('[data-tab-control="pitch"]');
+  assert.equal(pop.getAttribute("data-fixpopup"), "1", "окно — в правой колонке, как окна дока");
+  assert.equal(btn.getAttribute("aria-expanded"), "true");
+
+  tap();
+  await settle(window);
+  assert.equal(presses, 2);
+  assert.equal(document.querySelector('[data-tab-control="pitch"]'), null);
+  assert.equal(btn.getAttribute("aria-expanded"), "false");
+});
+
+test("строй: если сайт сам закрыл окно «кликом снаружи», кнопка не открывает его снова", async () => {
+  const { window, document } = setup(PITCH_DOCK + TUNING("") + PITCH_POPUP);
+  await settle(window);
+  let presses = 0;
+  document.getElementById("tuning-button-layer").addEventListener("click", () => presses++);
+  // обработчик сайта «клик снаружи» на pointerdown
+  document.addEventListener("pointerdown", () => document.querySelector('[data-tab-control="pitch"]')?.remove());
+
+  const btn = document.querySelector("#c-fx-pitch button");
+  btn.dispatchEvent(new window.MouseEvent("pointerdown", { bubbles: true }));
+  btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  await settle(window);
+  assert.equal(presses, 0);
+});
+
+test("строй: бейдж следует за сдвигом в родном значке", async () => {
+  const { window, document } = setup(PITCH_DOCK + TUNING("+1"));
+  await settle(window);
+  const badge = document.querySelector("#c-fx-pitch .fx-pitch-badge");
+
+  document.querySelector('[data-tab-control="tuning-button"] text').firstChild.nodeValue = "-2";
+  await settle(window);
+  assert.equal(badge.textContent, "\u22122");
+  assert.equal(document.querySelector("#c-fx-pitch button").title, "Shift pitch (\u22122)");
+});
