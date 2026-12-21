@@ -207,3 +207,12 @@ test("строй: сдвиг из значка родной кнопки и по
   assert.equal(core.formatShift(-1), "\u22121");
   assert.equal(core.MAIN_GROUPS[0].at(-1), "c-fx-pitch", "сразу после тюнера");
 });
+
+test("окно строя компактное и с нижним отступом, хотя у окон дока он снят", () => {
+  const css = core.buildCss();
+  const pop = '\\[data-fixpopup\\]\\[data-tab-control="pitch"\\]';
+  assert.match(css, new RegExp(`\\n${pop} \\{[^}]*width: max-content[^}]*padding: 12px 14px 14px`));
+  // правило окна строя — позже и специфичнее общего [data-fixpopup] { padding-bottom: 0 }
+  assert.ok(css.indexOf('[data-fixpopup][data-tab-control="pitch"] {') > css.indexOf("[data-fixpopup] {"));
+  assert.match(css, new RegExp(`${pop} \\[aria-label="Current key"\\] > :first-child \\{[^}]*font-size: 28px`));
+});
